@@ -5,14 +5,6 @@ let api: any
 let channelStore: any
 let selectedChannelStore: any
 
-function toast(content: string) {
-	try {
-		api.unscoped.discord.actions.ToastActionCreators.open({ key: 'soundpad', content })
-	} catch {
-		console.log('[soundpad]', content)
-	}
-}
-
 const errorText = (e: any): string => e?.body?.message ?? e?.message ?? String(e)
 
 function getHTTP(): any {
@@ -72,12 +64,14 @@ function Soundpad() {
 	const [sounds, setSounds] = React.useState([] as any[])
 	const [name, setName] = React.useState('')
 	const [link, setLink] = React.useState('')
+	const [status, setStatus] = React.useState('')
 
 	const run = async (task: () => Promise<unknown>) => {
 		try {
+			setStatus('')
 			await task()
 		} catch (e) {
-			toast(errorText(e))
+			setStatus(errorText(e))
 		}
 	}
 	const load = () => run(async () => setSounds(await fetchSounds()))
@@ -107,6 +101,7 @@ function Soundpad() {
 		RN.ScrollView,
 		{ contentContainerStyle: { padding: 12 }, keyboardShouldPersistTaps: 'handled' },
 		button('Refresh sounds', load),
+		status ? h(RN.Text, { style: { color: '#F0B232', padding: 8, textAlign: 'center' } }, status) : null,
 		h(
 			RN.View,
 			{ style: { flexDirection: 'row', flexWrap: 'wrap' } },
@@ -119,7 +114,7 @@ function Soundpad() {
 				await addSound(name.trim(), link.trim())
 				setName('')
 				setLink('')
-				toast('Sound added')
+				setStatus('Sound added')
 				setSounds(await fetchSounds())
 			}),
 		),

@@ -1,19 +1,14 @@
-// Soundpad: plays real Discord soundboard sounds, so everyone in the call hears them.
-// No monkey-patching, so there is nothing here that can break Discord's startup.
-
 let api: any
 let channelStore: any
 let selectedChannelStore: any
 
 const errorText = (e: any): string => e?.body?.message ?? e?.message ?? String(e)
 
-function getHTTP(): any {
-	const { lookupModule, filters } = api.unscoped.modules.finders
-	const [direct] = lookupModule(filters.withProps('get', 'post', 'put', 'patch', 'del'))
-	if (direct) return direct
-	const [wrapper] = lookupModule(filters.withProps('HTTP'))
-	if (wrapper?.HTTP) return wrapper.HTTP
-	throw new Error('Discord HTTP module not found')
+function getNative(): any {
+	const b: any = (globalThis as any).valencedNative
+	const invoke = b?.invoke ?? b?.call
+	if (typeof invoke !== 'function') throw new Error('Native bridge unavailable')
+	return invoke
 }
 
 function currentCall(): { channelId: string; guildId: string } {
@@ -23,101 +18,76 @@ function currentCall(): { channelId: string; guildId: string } {
 	return { channelId, guildId }
 }
 
-async function fetchSounds(): Promise<any[]> {
-	const { guildId } = currentCall()
-	const res = await getHTTP().get({ url: `/guilds/${guildId}/soundboard-sounds` })
-	return res.body?.items ?? []
+// --- Play into call (микрофон) ---
+async function loadIntoCall(file: { name: string; base64: string; type: string }) {
+	const invoke = getNative()
+	await invoke('soundpad.mic.load', { name: file.name, base64: file.base64, type: file.type })
+}
+async function startIntoCall() {
+	await getNative()('soundpad.mic.start', {})
+}
+async function stopIntoCall() {
+	await getNative()('soundpad.mic.stop', {})
+}
+async function setMicVolume(vol: number) {
+	await getNative()('soundpad.mic.setVolume', { volume: vol })
 }
 
-async function playSound(sound: any) {
-	const { channelId, guildId } = currentCall()
-	await getHTTP().post({
-		url: `/channels/${channelId}/send-soundboard-sound`,
-		body: { sound_id: sound.sound_id, source_guild_id: sound.guild_id ?? guildId },
-	})
-}
-
-async function addSound(name: string, link: string) {
-	const { guildId } = currentCall()
-	if (name.length < 2 || name.length > 32) throw new Error('Name must be 2-32 characters')
-	const type = /\.mp3(\?|$)/i.test(link) ? 'audio/mpeg' : /\.ogg(\?|$)/i.test(link) ? 'audio/ogg' : null
-	if (!type) throw new Error('Use a direct .mp3 or .ogg link')
-
-	const res = await fetch(link)
-	if (!res.ok) throw new Error(`Download failed (${res.status})`)
-	const blob: any = await res.blob()
-	if (blob.size > 512 * 1024) throw new Error('File is over 512 KB')
-
-	const dataUrl = await new Promise<string>((resolve, reject) => {
-		const reader = new FileReader()
-		reader.onload = () => resolve(String(reader.result))
-		reader.onerror = () => reject(new Error('Could not read the file'))
-		reader.readAsDataURL(blob)
-	})
-	const sound = `data:${type};base64,${dataUrl.slice(dataUrl.indexOf(',') + 1)}`
-	await getHTTP().post({ url: `/guilds/${guildId}/soundboard-sounds`, body: { name, sound } })
+// --- Pick file from storage (тот же мост) ---
+async function pickAudio(): Promise<{ name: string; type: string; base64: string }> {
+	const res = await getNative()('soundpad.pickAudio', {})
+	if (!res || res.cancelled) throw new Error('Cancelled')
+	return { name: res.name, type: res.type, base64: res.base64 }
 }
 
 function Soundpad() {
 	const { React, ReactNative: RN } = api.unscoped.react
 	const h = React.createElement
-	const [sounds, setSounds] = React.useState([] as any[])
-	const [name, setName] = React.useState('')
-	const [link, setLink] = React.useState('')
+	const [picked, setPicked] = React.useState<any>(null)
+	const [volume, setVolume] = React.useState(1)
 	const [status, setStatus] = React.useState('')
+	const [playing, setPlaying] = React.useState(false)
 
 	const run = async (task: () => Promise<unknown>) => {
-		try {
-			setStatus('')
-			await task()
-		} catch (e) {
-			setStatus(errorText(e))
-		}
+		try { setStatus(''); await task() }
+		catch (e) { setStatus(errorText(e)) }
 	}
-	const load = () => run(async () => setSounds(await fetchSounds()))
-	React.useEffect(() => {
-		load()
-	}, [])
 
-	const button = (label: string, onPress: () => void, key?: string) =>
-		h(
-			RN.Pressable,
-			{ key, onPress, style: { backgroundColor: '#5865F2', borderRadius: 8, padding: 14, margin: 4 } },
-			h(RN.Text, { style: { color: 'white', textAlign: 'center', fontWeight: '600' } }, label),
-		)
+	const button = (label: string, onPress: () => void, key?: string, disabled?: boolean) =>
+		h(RN.Pressable, {
+			key, onPress, disabled,
+			style: { backgroundColor: disabled ? '#3B3D44' : '#5865F2', borderRadius: 8, padding: 14, margin: 4, opacity: disabled ? 0.6 : 1 },
+		}, h(RN.Text, { style: { color: 'white', textAlign: 'center', fontWeight: '600' } }, label))
 
-	const input = (placeholder: string, value: string, onChangeText: (v: string) => void) =>
-		h(RN.TextInput, {
-			placeholder,
-			value,
-			onChangeText,
-			autoCapitalize: 'none',
-			autoCorrect: false,
-			placeholderTextColor: '#949BA4',
-			style: { backgroundColor: '#1E1F22', color: 'white', borderRadius: 8, padding: 12, margin: 4 },
-		})
-
-	return h(
-		RN.ScrollView,
-		{ contentContainerStyle: { padding: 12 }, keyboardShouldPersistTaps: 'handled' },
-		button('Refresh sounds', load),
+	return h(RN.ScrollView, { contentContainerStyle: { padding: 12 } },
 		status ? h(RN.Text, { style: { color: '#F0B232', padding: 8, textAlign: 'center' } }, status) : null,
-		h(
-			RN.View,
-			{ style: { flexDirection: 'row', flexWrap: 'wrap' } },
-			sounds.map((s: any) => button(s.name, () => run(() => playSound(s)), s.sound_id)),
-		),
-		input('Sound name', name, setName),
-		input('Direct .mp3 / .ogg link', link, setLink),
-		button('Add sound', () =>
+
+		button('Pick audio from storage', () =>
 			run(async () => {
-				await addSound(name.trim(), link.trim())
-				setName('')
-				setLink('')
-				setStatus('Sound added')
-				setSounds(await fetchSounds())
-			}),
+				const f = await pickAudio()
+				setPicked(f)
+				await loadIntoCall(f)
+				setStatus(`Loaded: ${f.name}`)
+			})
 		),
+
+		picked ? h(RN.Text, { style: { color: '#949BA4', padding: 8, textAlign: 'center' } }, `Selected: ${picked.name}`) : null,
+
+		h(RN.View, { style: { flexDirection: 'row', justifyContent: 'center' } },
+			button(playing ? 'Stop into call' : 'Play into call', () =>
+				run(async () => {
+					if (!picked) throw new Error('Pick a file first')
+					if (playing) { await stopIntoCall(); setPlaying(false); setStatus('Stopped') }
+					else { await startIntoCall(); setPlaying(true); setStatus('Playing into mic') }
+				}),
+			undefined, !picked),
+		),
+
+		h(RN.Text, { style: { color: 'white', padding: 8, textAlign: 'center' } }, `Volume: ${Math.round(volume * 100)}%`),
+		h(RN.Slider, {
+			minimumValue: 0, maximumValue: 2, step: 0.05, value: volume,
+			onValueChange: (v: number) => { setVolume(v); setMicVolume(v) },
+		}),
 	)
 }
 
@@ -127,19 +97,11 @@ export default plugin({
 			api = pluginApi
 			const { getStore } = api.unscoped.discord.flux
 			api.cleanup(
-				getStore('ChannelStore', (s: any) => {
-					channelStore = s
-				}),
-				getStore('SelectedChannelStore', (s: any) => {
-					selectedChannelStore = s
-				}),
+				getStore('ChannelStore', (s: any) => { channelStore = s }),
+				getStore('SelectedChannelStore', (s: any) => { selectedChannelStore = s }),
 			)
-		} catch (e) {
-			pluginApi.plugin.reportError(e)
-		}
+		} catch (e) { pluginApi.plugin.reportError(e) }
 	},
-	stop() {
-		channelStore = selectedChannelStore = undefined
-	},
+	stop() { channelStore = selectedChannelStore = undefined },
 	SettingsComponent: Soundpad,
 })

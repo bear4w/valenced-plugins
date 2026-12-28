@@ -1,0 +1,15 @@
+{
+	"format": 1,
+	"id": "com.bear4w.soundpad",
+	"name": "Soundpad",
+	"description": "Add custom sounds from a link and play them into a server voice call.",
+	"author": "bear4w",
+	"version": "1.0.0",
+	"dependencies": {
+		"valenced.api": { "version": ">=1 <2" },
+		"discord": { "version": "*" }
+	},
+	"dist": {
+		"script": "index.js"
+	}
+}

@@ -8,7 +8,7 @@
       "description": "Add custom sounds from a link and play them into a server voice call.",
       "author": "bear4w",
       "channels": {
-        "latest": "1.0.1"
+        "latest": "1.1.0"
       },
       "versions": {
         "1.0.0": {
@@ -28,6 +28,19 @@
           "url": "https://bear4w.github.io/valenced-plugins/pool/com.bear4w.soundpad@1.0.1.zip",
           "sha256": "ce21b529a0cb279e4d534b08c607cbff168d03857448fb71900caffbc3c3c786",
           "size": 1913,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1 <2"
+            },
+            "discord": {
+              "version": "*"
+            }
+          }
+        },
+        "1.1.0": {
+          "url": "https://bear4w.github.io/valenced-plugins/pool/com.bear4w.soundpad@1.1.0.zip",
+          "sha256": "cd4d8b61af320f976291a5e5b36dbd9187a52fe068156cc8e2915d90a99fe536",
+          "size": 2210,
           "dependencies": {
             "valenced.api": {
               "version": ">=1 <2"
